@@ -61,7 +61,7 @@ No frameworks. No build setup. Just ✨retro web chaos✨.
 ║  📁 Semester 04                            ║
 ║  📁 Semester 05                            ║
 ║  📁 Semester 06                            ║
-║                                            ║
+║                                             ║
 ║  [ 🔍 SEARCH NOTES... ]                    ║
 ╚════════════════════════════════════════════╝
 ```
