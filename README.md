@@ -217,6 +217,21 @@ npm test
 
 Offline checks for file/metadata validation and the API guard rails. They do **not** talk to Supabase.
 
+### Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| Library shows **CONNECTION ERROR – Backend not configured: X is missing** | Vercel env var `X` isn't set for *this deployment*. Add it under **Settings → Environment Variables** with the right environment ticked (Production **and** Preview), then **Redeploy** — env changes never reach an existing deployment. Open the new deployment, not an old hash URL. |
+| Same screen, different message (`Server error`) | Env vars are set but wrong (typo'd URL / key) or the SQL migration wasn't run. Check **Vercel → Logs**. |
+| Notes exist in Supabase but the library is empty | Public reads only return `moderation_status = 'approved'` **and** `visibility = 'public'`. Rows added by hand in the Table Editor default to `pending`, so they are hidden by design. See below. |
+
+Rows inserted by hand also need a real file in the `notes` bucket matching `storage_path`, or preview/download will 404. Prefer uploading through the site. To publish rows you inserted yourself:
+
+```sql
+select id, title, moderation_status, visibility from notes order by upload_date desc;
+update notes set moderation_status = 'approved', visibility = 'public' where id = '<uuid>';
+```
+
 ### Known limits
 
 - Single-file upload per submit (matches the existing form).
