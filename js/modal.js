@@ -28,10 +28,13 @@ const Modal = {
   },
 
   // ─── Open Note Viewer ──────────────────
+  // Metadata renders instantly; the file preview (PDF / image) loads from a short-lived signed URL.
   openNoteViewer(note) {
     const isSaved = Storage.isNoteSaved(note.id);
     const subject = NotesData.SUBJECTS.find(s => s.id === note.subject);
-    const typeInfo = NotesData.NOTE_TYPES.find(t => t.id === note.type);
+    const typeInfo = NotesData.NOTE_TYPES.find(t => t.id === note.category);
+    const ext = note.file_type.toUpperCase();
+    const previewable = note.file_type === 'pdf' || ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(note.file_type);
 
     const modal = document.createElement('div');
     modal.className = 'win-window win-window--modal note-viewer';
@@ -55,20 +58,27 @@ const Modal = {
       </div>
       <div class="note-viewer__meta">
         <div class="note-viewer__meta-row">
-          <span class="badge badge--subject">${subject ? subject.icon + ' ' + subject.name : note.subject}</span>
+          <span class="badge badge--subject">${subject ? subject.icon + ' ' + UI.escapeHtml(subject.name) : UI.escapeHtml(note.subject)}</span>
           <span class="badge badge--semester">SEM ${note.semester}</span>
-          <span class="badge badge--unit">UNIT ${note.unit}</span>
-          <span class="badge badge--type">${typeInfo ? typeInfo.icon + ' ' + typeInfo.name : note.type}</span>
+          <span class="badge badge--unit">UNIT ${note.module}</span>
+          <span class="badge badge--type">${typeInfo ? typeInfo.icon + ' ' + typeInfo.name : '📄 Notes'}</span>
+          <span class="badge badge--type">.${UI.escapeHtml(ext)}</span>
         </div>
         <div class="note-viewer__meta-row">
-          <span>👤 ${UI.escapeHtml(note.author)}</span>
-          <span>⭐ ${note.rating}</span>
-          <span>📥 ${note.downloads} downloads</span>
-          <span>📅 ${UI.formatDate(note.dateAdded)}</span>
+          <span>👤 ${UI.escapeHtml(note.uploader_alias)}</span>
+          <span>💾 ${UI.formatSize(note.file_size)}</span>
+          <span>📥 <span class="viewer-downloads">${note.download_count}</span> downloads</span>
+          <span>📅 ${UI.formatDate(note.upload_date)}</span>
+          ${note.course ? `<span>🎓 ${UI.escapeHtml(note.course)}</span>` : ''}
+        </div>
+        <div class="note-viewer__meta-row">
+          <span class="note-viewer__filename">📎 ${UI.escapeHtml(note.file_name)}</span>
         </div>
       </div>
       <div class="note-viewer__content">
-        ${UI.markdownToHtml(note.content)}
+        <p class="note-viewer__desc"></p>
+        <p class="note-viewer__tags"></p>
+        <div class="note-viewer__preview"></div>
       </div>
       <div class="note-viewer__toolbar win-statusbar">
         <button class="btn btn--retro btn--save-viewer ${isSaved ? 'btn--saved' : ''}" data-note-id="${note.id}">
@@ -77,11 +87,18 @@ const Modal = {
         <button class="btn btn--retro btn--download" data-note-id="${note.id}">
           ⬇ DOWNLOAD
         </button>
+        <button class="btn btn--retro btn--open-file" hidden>
+          ↗ OPEN FULL SIZE
+        </button>
         <button class="btn btn--retro btn--close-viewer">
           ← CLOSE
         </button>
       </div>
     `;
+
+    // User-supplied text goes in via textContent, never innerHTML
+    modal.querySelector('.note-viewer__desc').textContent = note.description;
+    modal.querySelector('.note-viewer__tags').textContent = note.tags.map(t => '#' + t).join(' ');
 
     // Bind events
     modal.querySelector('.win-titlebar__btn--close').addEventListener('click', () => this.close());
@@ -91,14 +108,60 @@ const Modal = {
       UI.toggleSave(note, e.currentTarget);
     });
 
-    modal.querySelector('.btn--download').addEventListener('click', () => {
-      Notifications.show('DOWNLOAD', `"${note.title}" download started... (simulated)`, 'info');
-    });
+    const download = () => {
+      Api.download(note.id);
+      note.download_count++;
+      modal.querySelector('.viewer-downloads').textContent = note.download_count;
+    };
+    modal.querySelector('.btn--download').addEventListener('click', download);
+
+    // Preview
+    const box = modal.querySelector('.note-viewer__preview');
+    const openBtn = modal.querySelector('.btn--open-file');
+
+    const loadPreview = async () => {
+      if (!previewable) {
+        box.replaceChildren(UI.createEmptyState(
+          '📄',
+          'NO PREVIEW AVAILABLE',
+          `.${UI.escapeHtml(ext)} files can't be previewed in the browser. Download it to open it.`,
+          '⬇ DOWNLOAD',
+          download
+        ));
+        return;
+      }
+
+      box.innerHTML = '<div class="skeleton note-viewer__loading" aria-label="Loading preview"></div>';
+      try {
+        const { url } = await Api.preview(note.id);
+        if (!modal.isConnected) return; // closed while loading
+
+        let el;
+        if (note.file_type === 'pdf') {
+          el = document.createElement('iframe');
+          el.className = 'note-viewer__frame';
+        } else {
+          el = document.createElement('img');
+          el.className = 'note-viewer__img';
+        }
+        el.src = url;
+        el.title = el.alt = note.title;
+        box.replaceChildren(el);
+
+        // Fallback for browsers (esp. iOS Safari) that only show page 1 of a PDF inline
+        openBtn.hidden = false;
+        openBtn.onclick = () => window.open(url, '_blank', 'noopener');
+      } catch (err) {
+        if (!modal.isConnected) return;
+        box.replaceChildren(UI.createErrorState(err.message, loadPreview));
+      }
+    };
 
     // Make title bar draggable on desktop
     this.makeDraggable(modal, modal.querySelector('.win-titlebar'));
 
     this.show(modal);
+    loadPreview();
   },
 
   // ─── Show Modal ─────────────────────────

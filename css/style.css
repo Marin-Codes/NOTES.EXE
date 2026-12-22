@@ -2677,6 +2677,138 @@ h6 {
 }
 
 /* ═══════════════════════════════════════════════════════════
+   BACKEND STATES — skeletons, preview, load more, upload extras
+   ═══════════════════════════════════════════════════════════ */
+.skeleton {
+  background: linear-gradient(90deg, var(--win-gray-light) 25%, #f4f4f4 50%, var(--win-gray-light) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.2s linear infinite;
+}
+
+.skeleton-card {
+  background: var(--win-white);
+  border: 2px solid;
+  border-color: var(--bevel-light) var(--bevel-darker) var(--bevel-darker) var(--bevel-light);
+  padding: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-height: 150px;
+}
+
+.skeleton-line {
+  height: 10px;
+}
+
+.skeleton-line--short {
+  width: 35%;
+}
+
+.skeleton-line--title {
+  height: 16px;
+  width: 75%;
+}
+
+.skeleton-line--mid {
+  width: 60%;
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+.load-more {
+  display: block;
+  margin: var(--space-lg) auto 0;
+}
+
+.btn:disabled,
+.btn--retro:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.note-card__file {
+  padding: 0 var(--space-md);
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.note-viewer__filename {
+  overflow-wrap: anywhere;
+}
+
+.note-viewer__desc {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-viewer__tags {
+  color: var(--hot-pink);
+  font-size: 0.75rem;
+  margin: var(--space-xs) 0 var(--space-md);
+}
+
+.note-viewer__frame {
+  width: 100%;
+  height: 60vh;
+  border: 2px inset var(--win-gray);
+  background: var(--win-white);
+}
+
+.note-viewer__img {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+  border: 2px inset var(--win-gray);
+}
+
+.note-viewer__loading {
+  height: 240px;
+}
+
+.form-hint {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  margin-bottom: var(--space-md);
+}
+
+#upload-captcha:not(:empty) {
+  margin-bottom: var(--space-md);
+}
+
+/* Honeypot: off-screen, not display:none (some bots skip hidden fields) */
+.honeypot {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+@media (max-width: 640px) {
+  .note-viewer__frame {
+    height: calc(100vh - 340px);
+    min-height: 240px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════
    UTILITY: Modal open state
    ═══════════════════════════════════════════════════════════ */
 body.modal-open {

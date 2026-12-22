@@ -71,15 +71,15 @@ const Notifications = {
 
   // Convenience methods
   saved(noteTitle) {
-    this.show('NOTE SAVED', `"${noteTitle}" ${NotesData.MESSAGES.notifications.save}`, 'save');
+    this.show('NOTE SAVED', `"${UI.escapeHtml(noteTitle)}" ${NotesData.MESSAGES.notifications.save}`, 'save');
   },
 
   unsaved(noteTitle) {
-    this.show('NOTE REMOVED', `"${noteTitle}" ${NotesData.MESSAGES.notifications.unsave}`, 'unsave');
+    this.show('NOTE REMOVED', `"${UI.escapeHtml(noteTitle)}" ${NotesData.MESSAGES.notifications.unsave}`, 'unsave');
   },
 
   uploaded(noteTitle) {
-    this.show('UPLOAD COMPLETE', `"${noteTitle}" ${NotesData.MESSAGES.notifications.upload}`, 'upload');
+    this.show('UPLOAD COMPLETE', `"${UI.escapeHtml(noteTitle)}" ${NotesData.MESSAGES.notifications.upload}`, 'upload');
   },
 
   welcome() {

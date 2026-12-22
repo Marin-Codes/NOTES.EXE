@@ -280,6 +280,14 @@
                 <select class="filter-select form-input" id="filter-subject" aria-label="Filter by subject">
                   <option value="">All Subjects</option>
                 </select>
+                <select class="filter-select form-input" id="filter-module" aria-label="Filter by unit">
+                  <option value="">All Units</option>
+                  <option value="1">Unit 1</option>
+                  <option value="2">Unit 2</option>
+                  <option value="3">Unit 3</option>
+                  <option value="4">Unit 4</option>
+                  <option value="5">Unit 5</option>
+                </select>
                 <select class="filter-select form-input" id="filter-type" aria-label="Filter by type">
                   <option value="">All Types</option>
                   <option value="notes">📄 Notes</option>
@@ -289,15 +297,21 @@
                   <option value="formula-sheet">🔢 Formula Sheet</option>
                   <option value="summary">📑 Summary</option>
                 </select>
+                <select class="filter-select form-input" id="filter-file" aria-label="Filter by file type">
+                  <option value="">All Files</option>
+                  <option value="pdf">📕 PDF</option>
+                  <option value="doc">📘 DOC / DOCX</option>
+                  <option value="ppt">📙 PPT / PPTX</option>
+                  <option value="image">🖼️ Images</option>
+                </select>
                 <select class="filter-select form-input" id="filter-sort" aria-label="Sort by">
-                  <option value="recent">🕐 Recent</option>
-                  <option value="rating">⭐ Rating</option>
-                  <option value="downloads">📥 Downloads</option>
-                  <option value="title">🔤 Title</option>
+                  <option value="newest">🕐 Newest</option>
+                  <option value="oldest">🕰️ Oldest</option>
+                  <option value="downloads">📥 Most Downloaded</option>
                 </select>
               </div>
               <div class="filter-bar__actions">
-                <span id="browse-notes-count" class="filter-bar__count">20 notes</span>
+                <span id="browse-notes-count" class="filter-bar__count">loading…</span>
                 <button class="btn btn--retro btn--small" id="filter-reset">🔄 RESET</button>
               </div>
             </div>
@@ -398,11 +412,24 @@
                     <span class="form-field__label">Tags</span>
                     <input type="text" class="form-input" id="upload-tags" placeholder="sql, revision, dbms (comma-separated)">
                   </label>
+
+                  <label class="form-field">
+                    <span class="form-field__label">Course</span>
+                    <input type="text" class="form-input" id="upload-course" placeholder="e.g., BSc Data Science" maxlength="80">
+                  </label>
+
+                  <label class="form-field">
+                    <span class="form-field__label">Your Alias (optional, shown publicly)</span>
+                    <input type="text" class="form-input" id="upload-alias" placeholder="Anonymous" maxlength="30" autocomplete="off">
+                  </label>
                 </div>
+
+                <!-- Honeypot: hidden from humans, bots fill it in and get rejected -->
+                <input type="text" id="upload-website" class="honeypot" tabindex="-1" autocomplete="off" aria-hidden="true">
 
                 <label class="form-field">
                   <span class="form-field__label">Description</span>
-                  <textarea class="form-input form-textarea" id="upload-description" placeholder="What's in this note?" rows="3"></textarea>
+                  <textarea class="form-input form-textarea" id="upload-description" placeholder="What's in this note?" rows="3" maxlength="1000"></textarea>
                 </label>
 
                 <div class="upload-dropzone" id="upload-dropzone">
@@ -412,9 +439,11 @@
                     <p class="dropzone__or">or</p>
                     <button type="button" class="btn btn--retro">SELECT FILE</button>
                   </div>
-                  <input type="file" id="upload-file" class="dropzone__input" aria-label="Upload file">
+                  <input type="file" id="upload-file" class="dropzone__input" aria-label="Upload file" accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.gif">
                 </div>
                 <div id="upload-file-display" class="upload-file-display"></div>
+                <p class="form-hint" id="upload-limits">PDF, DOC, DOCX, PPT, PPTX, PNG, JPG, WEBP, GIF</p>
+                <div id="upload-captcha"></div>
 
                 <div class="progress-bar upload-progress" id="upload-progress" style="display:none;">
                   <div class="progress-bar__fill" id="upload-progress-fill"></div>
@@ -531,7 +560,7 @@
   <!-- ══════════════════════════════════════ -->
   <script src="js/data.js"></script>
   <script src="js/storage.js"></script>
-  <script src="js/search.js"></script>
+  <script src="js/api.js"></script>
   <script src="js/filters.js"></script>
   <script src="js/notifications.js"></script>
   <script src="js/ui.js"></script>

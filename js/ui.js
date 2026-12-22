@@ -24,26 +24,28 @@ const UI = {
   createNoteCard(note) {
     const isSaved = Storage.isNoteSaved(note.id);
     const subject = NotesData.SUBJECTS.find(s => s.id === note.subject);
-    const typeInfo = NotesData.NOTE_TYPES.find(t => t.id === note.type);
+    const typeInfo = NotesData.NOTE_TYPES.find(t => t.id === note.category);
     const subjectName = subject ? subject.abbr : note.subject;
 
     const card = this.create('div', 'note-card');
     card.dataset.noteId = note.id;
     card.innerHTML = `
       <div class="note-card__header">
-        <span class="note-card__type-badge">${typeInfo ? typeInfo.icon : '📄'} ${typeInfo ? typeInfo.name : note.type}</span>
+        <span class="note-card__type-badge">${typeInfo ? typeInfo.icon + ' ' + typeInfo.name : '📄 Notes'}</span>
+        <span class="note-card__type-badge">.${this.escapeHtml(note.file_type.toUpperCase())}</span>
       </div>
       <h3 class="note-card__title">${this.escapeHtml(note.title)}</h3>
       <div class="note-card__meta">
-        <span>${subjectName}</span>
+        <span>${this.escapeHtml(subjectName)}</span>
         <span>SEM ${note.semester}</span>
-        <span>UNIT ${note.unit}</span>
+        <span>UNIT ${note.module}</span>
       </div>
       <p class="note-card__desc">${this.escapeHtml(note.description)}</p>
+      <p class="note-card__file">📎 ${this.escapeHtml(note.file_name)} · ${this.formatSize(note.file_size)} · ${this.formatDate(note.upload_date)}</p>
       <div class="note-card__footer">
         <div class="note-card__stats">
-          <span class="note-card__rating">⭐ ${note.rating || '—'}</span>
-          <span class="note-card__author">👤 ${this.escapeHtml(note.author)}</span>
+          <span class="note-card__downloads">📥 ${note.download_count}</span>
+          <span class="note-card__author">👤 ${this.escapeHtml(note.uploader_alias)}</span>
         </div>
         <div class="note-card__actions">
           <button class="btn btn--retro btn--small btn--view" data-note-id="${note.id}" aria-label="View note">VIEW</button>
@@ -53,6 +55,7 @@ const UI = {
         </div>
       </div>
     `;
+    card.querySelector('.note-card__file').title = note.file_name;
 
     // Bind events
     card.querySelector('.btn--view').addEventListener('click', (e) => {
@@ -161,18 +164,16 @@ const UI = {
   },
 
   // ─── Render Note Grid ──────────────────
-  renderNoteGrid(notes, container) {
+  renderNoteGrid(notes, container, emptyState = () => this.createEmptyState(
+    '📂',
+    'NOTHING HERE YET',
+    NotesData.MESSAGES.empty.uploads,
+    '📤 UPLOAD NOTE',
+    () => App.navigate('upload')
+  )) {
     container.innerHTML = '';
     if (notes.length === 0) {
-      container.appendChild(
-        this.createEmptyState(
-          '📂',
-          'THIS FOLDER IS EMPTY',
-          NotesData.MESSAGES.empty.notes,
-          'BROWSE NOTES',
-          () => App.navigate('notes')
-        )
-      );
+      container.appendChild(emptyState());
       return;
     }
     const grid = this.create('div', 'note-grid');
@@ -180,6 +181,22 @@ const UI = {
       grid.appendChild(this.createNoteCard(note));
     });
     container.appendChild(grid);
+  },
+
+  // ─── Loading skeleton ──────────────────
+  showSkeleton(container, count = 4) {
+    const card = `<div class="skeleton-card" aria-hidden="true">
+      <div class="skeleton skeleton-line skeleton-line--short"></div>
+      <div class="skeleton skeleton-line skeleton-line--title"></div>
+      <div class="skeleton skeleton-line"></div>
+      <div class="skeleton skeleton-line skeleton-line--mid"></div>
+    </div>`;
+    container.innerHTML = `<div class="note-grid">${card.repeat(count)}</div>`;
+  },
+
+  // ─── Error State ───────────────────────
+  createErrorState(message, retry) {
+    return this.createEmptyState('⚠️', 'CONNECTION ERROR', this.escapeHtml(message), '🔄 RETRY', retry);
   },
 
   // ─── Update Saved Count ─────────────────
@@ -217,34 +234,12 @@ const UI = {
     return date.toLocaleDateString('en-US', options);
   },
 
-  // ─── Simple Markdown to HTML ────────────
-  markdownToHtml(md) {
-    if (!md) return '';
-    return md
-      // Code blocks
-      .replace(/```(\w+)?\n([\s\S]*?)```/g, '<pre><code class="lang-$1">$2</code></pre>')
-      // Inline code
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      // Headers
-      .replace(/^### (.+)$/gm, '<h4>$1</h4>')
-      .replace(/^## (.+)$/gm, '<h3>$1</h3>')
-      .replace(/^# (.+)$/gm, '<h2>$1</h2>')
-      // Bold
-      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-      // Italic
-      .replace(/\*(.+?)\*/g, '<em>$1</em>')
-      // Blockquotes
-      .replace(/^> (.+)$/gm, '<blockquote>$1</blockquote>')
-      // Tables (simple)
-      .replace(/\|(.+)\|/g, (match) => {
-        const cells = match.split('|').filter(c => c.trim());
-        if (cells.every(c => /^[-\s:]+$/.test(c.trim()))) return '';
-        const tag = 'td';
-        return '<tr>' + cells.map(c => `<${tag}>${c.trim()}</${tag}>`).join('') + '</tr>';
-      })
-      // Line breaks
-      .replace(/\n\n/g, '</p><p>')
-      .replace(/\n/g, '<br>');
+  // ─── Format File Size ──────────────────
+  formatSize(bytes) {
+    if (!bytes) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+    return parseFloat((bytes / Math.pow(1024, i)).toFixed(1)) + ' ' + units[i];
   }
 };
 

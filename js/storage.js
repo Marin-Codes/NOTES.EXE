@@ -1,6 +1,7 @@
 // ═══════════════════════════════════════════
 // NOTES.EXE — STORAGE MODULE
-// localStorage management for persistence
+// localStorage for PER-DEVICE extras only: bookmarks, profile, boot flag.
+// Notes themselves live in Supabase (see js/api.js).
 // ═══════════════════════════════════════════
 
 const Storage = {
@@ -15,10 +16,15 @@ const Storage = {
   // ─── Saved Notes ────────────────────────
   getSavedNotes() {
     try {
-      return JSON.parse(localStorage.getItem(this.KEYS.SAVED_NOTES)) || [];
+      // ids are UUID strings now; drop numeric ids left over from the old mock data
+      return (JSON.parse(localStorage.getItem(this.KEYS.SAVED_NOTES)) || []).filter(id => typeof id === 'string');
     } catch {
       return [];
     }
+  },
+
+  setSavedNotes(ids) {
+    localStorage.setItem(this.KEYS.SAVED_NOTES, JSON.stringify(ids));
   },
 
   saveNote(noteId) {
@@ -51,7 +57,7 @@ const Storage = {
     }
   },
 
-  // ─── Uploaded Notes ─────────────────────
+  // ─── My Uploads (ids only, so the profile can show a count without accounts) ──
   getUploadedNotes() {
     try {
       return JSON.parse(localStorage.getItem(this.KEYS.UPLOADED_NOTES)) || [];
@@ -60,15 +66,10 @@ const Storage = {
     }
   },
 
-  addUploadedNote(note) {
-    const uploads = this.getUploadedNotes();
-    note.id = Date.now();
-    note.dateAdded = new Date().toISOString().split('T')[0];
-    note.downloads = 0;
-    note.rating = 0;
-    uploads.push(note);
-    localStorage.setItem(this.KEYS.UPLOADED_NOTES, JSON.stringify(uploads));
-    return note;
+  addUploadedNote(id) {
+    const ids = this.getUploadedNotes().filter(x => typeof x === 'string');
+    ids.push(id);
+    localStorage.setItem(this.KEYS.UPLOADED_NOTES, JSON.stringify(ids));
   },
 
   // ─── Profile ───────────────────────────
@@ -92,11 +93,6 @@ const Storage = {
 
   setBootSeen() {
     localStorage.setItem(this.KEYS.BOOT_SEEN, 'true');
-  },
-
-  // ─── Get All Notes (sample + uploaded) ──
-  getAllNotes() {
-    return [...NotesData.SAMPLE_NOTES, ...this.getUploadedNotes()];
   },
 
   // ─── Clear All ──────────────────────────

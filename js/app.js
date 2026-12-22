@@ -17,12 +17,8 @@ const App = {
     const profile = Storage.getProfile();
     this.applyAppIcon(profile.appIcon || 'magic-book');
 
-    // Initial renders
-    Notes.renderHome();
-    Notes.renderExplorer();
-    Notes.renderSavedNotes();
+    // Data views are fetched when navigated to (navigate() below), so nothing loads twice at startup
     Notes.renderProfile(false);
-    Notes.renderAllNotes();
     UI.updateSavedCount();
 
     // Bind navigation
@@ -35,6 +31,9 @@ const App = {
     // Update clock
     UI.updateClock();
     setInterval(() => UI.updateClock(), 30000);
+
+    // New uploads from anyone appear without a manual refresh
+    setInterval(() => Notes.poll(), 30000);
 
     // Set initial view
     this.navigate('home');
@@ -218,54 +217,35 @@ const App = {
 
   // ─── Filters ───────────────────────────
   bindFilters() {
-    // Semester filter
-    const semFilter = document.getElementById('filter-semester');
-    if (semFilter) {
-      semFilter.addEventListener('change', (e) => {
-        Filters.setFilter('semester', e.target.value);
-        // Update subject dropdown
-        this.updateFilterSubjects(e.target.value);
+    const bind = (id, key, extra) => {
+      document.getElementById(id)?.addEventListener('change', (e) => {
+        Filters.setFilter(key, e.target.value);
+        if (extra) extra(e.target.value);
         Notes.renderAllNotes();
       });
-    }
+    };
 
-    // Subject filter
-    const subFilter = document.getElementById('filter-subject');
-    if (subFilter) {
-      subFilter.addEventListener('change', (e) => {
-        Filters.setFilter('subject', e.target.value);
-        Notes.renderAllNotes();
-      });
-    }
+    // Changing semester narrows the subject dropdown (and clears a subject that no longer fits)
+    bind('filter-semester', 'semester', (sem) => {
+      Filters.setFilter('subject', '');
+      this.updateFilterSubjects(sem);
+    });
+    bind('filter-subject', 'subject');
+    bind('filter-module', 'module');
+    bind('filter-type', 'category');
+    bind('filter-file', 'file');
+    bind('filter-sort', 'sort');
 
-    // Type filter
-    const typeFilter = document.getElementById('filter-type');
-    if (typeFilter) {
-      typeFilter.addEventListener('change', (e) => {
-        Filters.setFilter('type', e.target.value);
-        Notes.renderAllNotes();
-      });
-    }
+    document.getElementById('filter-reset')?.addEventListener('click', () => this.resetFilters());
 
-    // Sort filter
-    const sortFilter = document.getElementById('filter-sort');
-    if (sortFilter) {
-      sortFilter.addEventListener('change', (e) => {
-        Filters.setFilter('sort', e.target.value);
-        Notes.renderAllNotes();
-      });
-    }
+    this.updateFilterSubjects('');
+  },
 
-    // Reset button
-    const resetBtn = document.getElementById('filter-reset');
-    if (resetBtn) {
-      resetBtn.addEventListener('click', () => {
-        Filters.resetFilters();
-        // Reset all dropdowns
-        document.querySelectorAll('.filter-select').forEach(s => s.selectedIndex = 0);
-        Notes.renderAllNotes();
-      });
-    }
+  resetFilters() {
+    Filters.resetFilters();
+    document.querySelectorAll('.filter-select').forEach(s => s.selectedIndex = 0);
+    this.updateFilterSubjects('');
+    Notes.renderAllNotes();
   },
 
   updateFilterSubjects(semester) {

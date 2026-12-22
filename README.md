@@ -12,6 +12,7 @@
   <img src="https://img.shields.io/badge/STATUS-ONLINE-ff69b4?style=for-the-badge">
   <img src="https://img.shields.io/badge/Y2K-CORE-00d9ff?style=for-the-badge">
   <img src="https://img.shields.io/badge/VANILLA-JS-ffd43b?style=for-the-badge&logo=javascript&logoColor=111">
+  <img src="https://img.shields.io/badge/SUPABASE-BACKEND-3ecf8e?style=for-the-badge&logo=supabase&logoColor=111">
   <img src="https://img.shields.io/badge/MIT-LICENSE-8a5cff?style=for-the-badge">
 </p>
 
@@ -19,7 +20,7 @@
 
 **NOTES.EXE** is a nostalgic student notes platform styled like a chaotic mix of **Windows 95, Y2K internet culture, and modern Gen Z aesthetics.**
 
-No frameworks. No build setup. Just ✨retro web chaos✨.
+No frontend framework. No build step. Just ✨retro web chaos✨ — now with a real cloud backend: anyone can upload, browse, preview and download notes, **no account needed**.
 
 ---
 
@@ -30,8 +31,10 @@ No frameworks. No build setup. Just ✨retro web chaos✨.
 📁  Semester & Subject Explorer
 🔍  Live Note Search
 📚  Filters & Sorting
-💾  Save / Unsave Notes
-📤  Upload Custom Notes
+💾  Save / Unsave Notes (bookmarks, per device)
+📤  Upload Notes — PDF, DOC(X), PPT(X), images — no login
+📥  In-browser PDF / image preview + real downloads
+🛡️  Rate limiting, honeypot, optional captcha, file-signature checks
 👤  Student Profiles
 🔔  Retro Notifications
 🕒  Live System Clock
@@ -72,19 +75,48 @@ Windows-style **title bars, bevels, buttons, desktop icons, taskbar, Start Menu,
 
 ---
 
-## 💾 DATA THAT STAYS
-
-Your saved notes, uploads, and profile information are stored locally using:
+## ☁️ HOW IT WORKS
 
 ```text
-localStorage
-   ↓
-save
-   ↓
-reload
-   ↓
-still there 💗
+browser ──► /api/*  (Vercel functions) ──► Supabase Postgres  (notes, RLS)
+   │                                   └─► Supabase Storage   (private bucket)
+   └── file bytes go straight to Storage via a one-shot signed URL
 ```
+
+- **Notes + files live in Supabase**, so they persist across devices and sessions.
+- **localStorage keeps only per-device extras:** bookmarks ("Saved"), profile, boot flag.
+- The browser never sees a Supabase key. Reads use the anon key *server-side* (RLS only exposes approved + public notes); writes use the service-role key *server-side*.
+
+### 🔒 Security model
+
+| Concern | How it's handled |
+|---|---|
+| Public DB writes | None. No insert/update/delete RLS policies exist; write privileges revoked from `anon`/`authenticated`. |
+| Public reads | RLS policy: `moderation_status = 'approved' and visibility = 'public'` only. |
+| Anonymous deletes | Impossible — there is no delete endpoint and no policy. |
+| File types | Extension allow-list + declared-MIME check + **magic-byte check on the real bytes** (re-read from storage before publishing). DOCX/PPTX must contain `word/` / `ppt/`. SVG/HTML are not allowed. |
+| File size | `MAX_FILE_MB` checked on declared size and again on actual size; bucket has a hard 20 MB backstop. |
+| Storage names | Random UUID paths (`YYYY/MM/<uuid>.<ext>`); the user's filename is metadata only. Bucket is private; files are only reachable via 60 s / 5 min signed URLs. |
+| Duplicates | SHA-256 of every file; a unique index rejects a second copy. |
+| Spam / abuse | Per-IP rate limit (`UPLOADS_PER_HOUR`, IP stored only as a salted hash), hidden honeypot field, optional Cloudflare Turnstile. |
+| Failed / invalid uploads | Row and file are deleted; invisible `pending` rows are never readable by the public. |
+| Download counts | Incremented atomically in Postgres (`bump_download`) once per download request; previews don't count. |
+
+### 🛠️ Moderation (no admin UI yet)
+
+Every note has `moderation_status` (`pending` / `approved` / `rejected`) and `visibility` (`public` / `private`). Until an admin screen exists, use **Supabase → SQL Editor**:
+
+```sql
+-- hide a note instantly
+update notes set moderation_status = 'rejected' where id = '<uuid>';
+-- approve (when AUTO_APPROVE=false)
+update notes set moderation_status = 'approved' where id = '<uuid>' and moderation_status = 'pending';
+-- review the queue
+select id, title, uploader_alias, file_name, upload_date from notes where moderation_status = 'pending' order by upload_date;
+```
+
+To remove the file too, delete the object in **Supabase → Storage → notes** (path is in `notes.storage_path`), then `delete from notes where id = '<uuid>'`.
+Set `AUTO_APPROVE=false` to review every upload before it goes public.
 
 ---
 
@@ -92,15 +124,11 @@ still there 💗
 
 <p align="center">
 
-`HTML5` · `CSS3` · `Vanilla JavaScript` · `LocalStorage`
+`HTML5` · `CSS3` · `Vanilla JavaScript` · `Vercel Functions (Node)` · `Supabase Postgres + Storage`
 
 </p>
 
-No React.
-No build tools.
-No giant dependencies.
-
-Just pure browser nostalgia. 💿
+The only npm dependency is `@supabase/supabase-js` (used by the API functions, not shipped to the browser).
 
 ---
 
@@ -110,50 +138,92 @@ Just pure browser nostalgia. 💿
 NOTES.EXE/
 │
 ├── index.html
-├── README.md
+├── package.json
+├── .env.example
 │
-├── assets/
-│   ├── avatars/
-│   ├── backgrounds/
-│   └── icons/
+├── api/                      # Vercel functions
+│   ├── config.js             #   public settings (limits, captcha site key)
+│   ├── notes.js              #   list / search / filter / sort / paginate / stats
+│   ├── upload-init.js        #   step 1: validate, rate-limit, signed upload URL
+│   ├── upload-done.js        #   step 2: verify real bytes, dedupe, publish
+│   └── download.js           #   signed download (+count) / preview URL
 │
-├── css/
-│   └── style.css
+├── lib/
+│   ├── server.js             # Supabase clients, error wrapper, captcha
+│   └── validate.js           # file + metadata validation
 │
+├── supabase/migrations/
+│   └── 0001_notes.sql        # tables, indexes, RLS, functions, storage bucket
+│
+├── test/backend.test.mjs     # offline checks (npm test)
+├── assets/  css/
 └── js/
-    ├── app.js
-    ├── boot.js
-    ├── data.js
-    ├── filters.js
-    ├── modal.js
-    ├── notes.js
-    ├── notifications.js
-    ├── search.js
-    ├── storage.js
-    ├── ui.js
-    └── upload.js
+    ├── api.js                # frontend client for /api
+    ├── app.js  boot.js  data.js  filters.js  modal.js
+    ├── notes.js  notifications.js  storage.js  ui.js  upload.js
 ```
 
 ---
 
-## 🚀 RUN IT
+## 🚀 SETUP
+
+### 1. Supabase
+
+1. Create a project at [supabase.com](https://supabase.com).
+2. **SQL Editor → New query** → paste all of [`supabase/migrations/0001_notes.sql`](supabase/migrations/0001_notes.sql) → **Run**.
+   This creates the `notes` table, indexes, RLS policies, helper functions and the private **`notes`** storage bucket (20 MB limit, allowed MIME types). Nothing else to click.
+3. **Project Settings → API** — copy the **Project URL**, the **anon / publishable** key and the **service_role / secret** key.
+4. *(Optional but recommended)* [Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) → add a widget for your domain → copy the site key and secret.
+
+Check **Storage → notes**: the bucket should show as **Private**. Do not add public policies to it.
+
+### 2. Run locally
 
 ```bash
 git clone https://github.com/Marin-Codes/NOTES.EXE.git
 cd NOTES.EXE
+npm install
+cp .env.example .env.local     # fill in the values
+npx vercel dev                 # serves the site AND /api on http://localhost:3000
 ```
 
-Open `index.html` directly, or use:
+Opening `index.html` directly or `python -m http.server` still shows the UI, but there is no `/api`, so the library will show a retry screen. Use `vercel dev`.
+
+### 3. Deploy to Vercel
+
+1. Push the repo to GitHub → **Vercel → Add New → Project → Import**.
+2. Framework preset: **Other** (no build command, no output directory).
+3. **Settings → Environment Variables** — add:
+
+| Variable | Required | Notes |
+|---|---|---|
+| `SUPABASE_URL` | ✅ | Project URL |
+| `SUPABASE_ANON_KEY` | ✅ | anon / publishable key (server-side only) |
+| `SUPABASE_SERVICE_ROLE_KEY` | ✅ | service_role / secret key — **never** expose to the browser |
+| `MAX_FILE_MB` | – | default `20` (bucket hard limit is 20; raise both together) |
+| `UPLOADS_PER_HOUR` | – | default `10` per IP |
+| `AUTO_APPROVE` | – | `false` to hold uploads for review |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | – | set both to require a captcha |
+
+4. **Deploy.** Upload a test note on the live site and confirm it appears in **Browse**.
+
+> GitHub Pages can't run the `/api` functions, so the old Pages setup no longer works for this version — use Vercel.
+
+### 4. Tests
 
 ```bash
-python -m http.server 3000
+npm test
 ```
 
-Then visit:
+Offline checks for file/metadata validation and the API guard rails. They do **not** talk to Supabase.
 
-```text
-http://localhost:3000
-```
+### Known limits
+
+- Single-file upload per submit (matches the existing form).
+- Orphaned files (upload started, tab closed before finishing) stay in the private bucket and as an invisible `pending` row; clear them occasionally with
+  `delete from notes where moderation_status = 'pending' and upload_date < now() - interval '1 day'` and remove stray objects from **Storage**.
+- Download counts are per request (no per-visitor dedupe).
+- Doc/PPT files get a download fallback instead of an in-browser preview.
 
 ---
 
@@ -175,17 +245,6 @@ http://localhost:3000
 ```
 
 **Windows 95 🖥️ + Y2K 💿 + Web 2.0 ✨ + Gen Z 💗 + Student Chaos 📚**
-
----
-
-## 🌐 GITHUB PAGES
-
-1. Open **Settings → Pages**
-2. Select **Deploy from a branch**
-3. Choose `main` + `/ (root)`
-4. Save
-
-Your site will be available through GitHub Pages after deployment.
 
 ---
 

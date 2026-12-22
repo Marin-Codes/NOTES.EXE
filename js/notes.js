@@ -1,17 +1,115 @@
 // ═══════════════════════════════════════════
 // NOTES.EXE — NOTES MODULE
-// Note rendering, subject explorer, views
+// Note rendering, subject explorer, views (data comes from /api via Api)
 // ═══════════════════════════════════════════
+
+const PAGE_SIZE = 12;
 
 const Notes = {
   currentPath: [], // breadcrumb trail
+  lastTotal: null, // library size at the last poll (see poll())
+
+  // ─── Shared: error state with retry ────
+  showError(container, err, retry) {
+    container.innerHTML = '';
+    container.appendChild(UI.createErrorState(err.message, retry));
+  },
+
+  // ─── Shared: paged note grid ───────────
+  // Renders page 1 into `container`, then a LOAD MORE button until everything is shown.
+  // Calling it again on the same container supersedes any request still in flight.
+  async loadPaged(container, params, emptyState, onTotal) {
+    const seq = (container._seq = (container._seq || 0) + 1);
+    const stale = () => seq !== container._seq;
+    let page = 1;
+    let grid = null;
+    const btn = UI.create('button', 'btn btn--retro load-more', '⬇ LOAD MORE');
+    btn.type = 'button';
+
+    const next = async () => {
+      btn.disabled = true;
+      btn.textContent = '⏳ LOADING...';
+      try {
+        const { notes, total } = await Api.list({ ...params, page, limit: PAGE_SIZE });
+        if (stale()) return;
+        if (onTotal) onTotal(total);
+        if (page === 1) {
+          container.innerHTML = '';
+          if (notes.length === 0) {
+            container.appendChild(emptyState());
+            return;
+          }
+          grid = UI.create('div', 'note-grid');
+          container.append(grid, btn);
+        }
+        notes.forEach(n => grid.appendChild(UI.createNoteCard(n)));
+        container._pages = page;
+        btn.disabled = false;
+        btn.textContent = '⬇ LOAD MORE';
+        btn.style.display = page * PAGE_SIZE < total ? '' : 'none';
+        page++;
+      } catch (err) {
+        if (stale()) return;
+        if (page === 1) {
+          this.showError(container, err, () => this.loadPaged(container, params, emptyState, onTotal));
+        } else {
+          btn.disabled = false;
+          btn.textContent = '⬇ RETRY';
+          Notifications.error(err.message);
+        }
+      }
+    };
+
+    btn.addEventListener('click', next);
+    UI.showSkeleton(container);
+    await next();
+  },
+
+  // ─── Auto-refresh ──────────────────────
+  // Called every 30 s by App. One cheap count query; re-renders the visible list only when
+  // the library size changed, so new uploads from anyone show up without a manual refresh.
+  async poll() {
+    if (document.hidden) return;
+    try {
+      const { total } = await Api.stats();
+      if (this.lastTotal !== null && total !== this.lastTotal) {
+        if (App.currentView === 'home') this.renderHome();
+        // don't yank the list away from someone who has scrolled through several pages
+        if (App.currentView === 'browse' && (document.getElementById('browse-notes-content')._pages || 1) === 1) {
+          this.renderAllNotes();
+        }
+      }
+      this.lastTotal = total;
+    } catch {
+      /* offline or backend down: try again next tick */
+    }
+  },
 
   // ─── Render Home Page ──────────────────
-  renderHome() {
-    this.renderTrendingNotes();
-    this.renderRecentNotes();
-    this.renderSystemStatus();
+  async renderHome() {
     this.renderWelcomeMessage();
+    const trending = document.getElementById('trending-notes');
+    const recent = document.getElementById('recent-notes');
+    const status = document.getElementById('system-status');
+    if (!trending || !recent) return;
+
+    UI.showSkeleton(trending);
+    UI.showSkeleton(recent);
+    try {
+      const [top, latest, stats] = await Promise.all([
+        Api.list({ sort: 'downloads', limit: 4 }),
+        Api.list({ sort: 'newest', limit: 4 }),
+        Api.stats()
+      ]);
+      this.lastTotal = stats.total;
+      UI.renderNoteGrid(top.notes, trending);
+      UI.renderNoteGrid(latest.notes, recent);
+      this.renderSystemStatus(stats.total);
+    } catch (err) {
+      this.showError(trending, err, () => this.renderHome());
+      recent.innerHTML = '';
+      if (status) status.innerHTML = '';
+    }
   },
 
   renderWelcomeMessage() {
@@ -26,32 +124,15 @@ const Notes = {
     `;
   },
 
-  renderTrendingNotes() {
-    const container = document.getElementById('trending-notes');
-    if (!container) return;
-    const allNotes = Storage.getAllNotes();
-    const trending = [...allNotes].sort((a, b) => b.downloads - a.downloads).slice(0, 4);
-    UI.renderNoteGrid(trending, container);
-  },
-
-  renderRecentNotes() {
-    const container = document.getElementById('recent-notes');
-    if (!container) return;
-    const allNotes = Storage.getAllNotes();
-    const recent = [...allNotes].sort((a, b) => new Date(b.dateAdded) - new Date(a.dateAdded)).slice(0, 4);
-    UI.renderNoteGrid(recent, container);
-  },
-
-  renderSystemStatus() {
+  renderSystemStatus(totalNotes) {
     const el = document.getElementById('system-status');
     if (!el) return;
     const s = NotesData.SYSTEM_STATUS;
-    const allNotes = Storage.getAllNotes();
     el.innerHTML = `
       <div class="status-grid">
         <div class="status-item">
           <span class="status-item__label">Notes indexed</span>
-          <span class="status-item__value">${allNotes.length} <span class="status-ok">✓</span></span>
+          <span class="status-item__value">${totalNotes} <span class="status-ok">✓</span></span>
         </div>
         <div class="status-item">
           <span class="status-item__label">Subjects</span>
@@ -78,7 +159,6 @@ const Notes = {
     this.updateBreadcrumb();
 
     container.innerHTML = '';
-    const allNotes = Storage.getAllNotes();
 
     NotesData.SEMESTERS.forEach(sem => {
       const subjects = NotesData.SUBJECTS.filter(s => s.semester === sem.id);
@@ -88,20 +168,24 @@ const Notes = {
     });
   },
 
-  openSemester(semester) {
+  async openSemester(semester) {
     const container = document.getElementById('explorer-content');
     if (!container) return;
 
     this.currentPath = [{ label: semester.name, action: () => this.openSemester(semester) }];
     this.updateBreadcrumb();
 
-    container.innerHTML = '';
-    const allNotes = Storage.getAllNotes();
-    const subjects = NotesData.SUBJECTS.filter(s => s.semester === semester.id);
+    UI.showSkeleton(container, 3);
+    let counts;
+    try {
+      ({ counts } = await Api.stats());
+    } catch (err) {
+      return this.showError(container, err, () => this.openSemester(semester));
+    }
 
-    subjects.forEach(subject => {
-      const count = allNotes.filter(n => n.subject === subject.id).length;
-      container.appendChild(UI.createSubjectFolder(subject, count));
+    container.innerHTML = '';
+    NotesData.SUBJECTS.filter(s => s.semester === semester.id).forEach(subject => {
+      container.appendChild(UI.createSubjectFolder(subject, counts[subject.id] || 0));
     });
 
     // Back button
@@ -116,7 +200,7 @@ const Notes = {
     container.insertBefore(backBtn, container.firstChild);
   },
 
-  openSubject(subject) {
+  async openSubject(subject) {
     const container = document.getElementById('explorer-content');
     if (!container) return;
 
@@ -127,25 +211,45 @@ const Notes = {
     ];
     this.updateBreadcrumb();
 
+    const back = () => {
+      const backBtn = UI.create('div', 'folder folder--back');
+      backBtn.innerHTML = `
+        <div class="folder__icon">⬆️</div>
+        <div class="folder__info">
+          <span class="folder__name">.. Back to ${UI.escapeHtml(semester.name)}</span>
+        </div>
+      `;
+      backBtn.addEventListener('click', () => this.openSemester(semester));
+      return backBtn;
+    };
+
+    UI.showSkeleton(container, 3);
+    let result;
+    try {
+      // ponytail: first 50 only; the Browse view has full pagination
+      result = await Api.list({ subject: subject.id, sort: 'newest', limit: 50 });
+    } catch (err) {
+      return this.showError(container, err, () => this.openSubject(subject));
+    }
+
     container.innerHTML = '';
-    const allNotes = Storage.getAllNotes();
-    const subjectNotes = allNotes.filter(n => n.subject === subject.id);
+    const subjectNotes = result.notes;
 
     if (subjectNotes.length === 0) {
       container.appendChild(
         UI.createEmptyState(
           '📂',
           'THIS FOLDER IS EMPTY',
-          'Be the first one to add something useful!',
+          NotesData.MESSAGES.empty.uploads,
           '📤 UPLOAD NOTE',
           () => App.navigate('upload')
         )
       );
     } else {
-      // Group by unit
-      const units = [...new Set(subjectNotes.map(n => n.unit))].sort((a, b) => a - b);
+      // Group by unit (module)
+      const units = [...new Set(subjectNotes.map(n => n.module))].sort((a, b) => a - b);
       units.forEach(unit => {
-        const unitNotes = subjectNotes.filter(n => n.unit === unit);
+        const unitNotes = subjectNotes.filter(n => n.module === unit);
         const unitHeader = UI.create('div', 'explorer__unit-header');
         unitHeader.innerHTML = `<h3>📁 Unit ${unit} <span class="explorer__unit-count">(${unitNotes.length} files)</span></h3>`;
         container.appendChild(unitHeader);
@@ -156,18 +260,13 @@ const Notes = {
         });
         container.appendChild(grid);
       });
+      if (result.total > subjectNotes.length) {
+        const more = UI.create('p', 'view__count', `Showing the newest ${subjectNotes.length} of ${result.total}. Use Browse to see them all.`);
+        container.appendChild(more);
+      }
     }
 
-    // Back button
-    const backBtn = UI.create('div', 'folder folder--back');
-    backBtn.innerHTML = `
-      <div class="folder__icon">⬆️</div>
-      <div class="folder__info">
-        <span class="folder__name">.. Back to ${semester.name}</span>
-      </div>
-    `;
-    backBtn.addEventListener('click', () => this.openSemester(semester));
-    container.insertBefore(backBtn, container.firstChild);
+    container.insertBefore(back(), container.firstChild);
   },
 
   // ─── Breadcrumb ────────────────────────
@@ -193,82 +292,90 @@ const Notes = {
   },
 
   // ─── Render Saved Notes ────────────────
-  renderSavedNotes() {
+  // "Saved" is a per-device bookmark list (ids in localStorage); the notes are fetched live.
+  async renderSavedNotes() {
     const container = document.getElementById('saved-notes-content');
     if (!container) return;
 
-    const savedIds = Storage.getSavedNotes();
-    const allNotes = Storage.getAllNotes();
-    const saved = allNotes.filter(n => savedIds.includes(n.id));
-
     const header = document.getElementById('saved-notes-count');
-    if (header) {
-      header.textContent = `${saved.length} saved note${saved.length !== 1 ? 's' : ''}`;
+    const setCount = n => {
+      if (header) header.textContent = `${n} saved note${n !== 1 ? 's' : ''}`;
+    };
+    const empty = () => UI.createEmptyState(
+      'assets/icons/clipboard.png',
+      'NOTHING HERE YET',
+      NotesData.MESSAGES.empty.saved,
+      'BROWSE NOTES',
+      () => App.navigate('browse')
+    );
+
+    const ids = Storage.getSavedNotes();
+    setCount(ids.length);
+    if (ids.length === 0) {
+      UI.renderNoteGrid([], container, empty);
+      return;
     }
 
-    if (saved.length === 0) {
-      container.innerHTML = '';
-      container.appendChild(
-        UI.createEmptyState(
-          'assets/icons/clipboard.png',
-          'NOTHING HERE YET',
-          NotesData.MESSAGES.empty.saved,
-          'BROWSE NOTES',
-          () => App.navigate('browse')
-        )
-      );
-    } else {
-      UI.renderNoteGrid(saved, container);
+    UI.showSkeleton(container, Math.min(ids.length, 4));
+    try {
+      const { notes } = await Api.list({ ids: ids.join(',') });
+      // forget bookmarks for notes that were removed
+      Storage.setSavedNotes(notes.map(n => n.id));
+      UI.updateSavedCount();
+      setCount(notes.length);
+      UI.renderNoteGrid(notes, container, empty);
+    } catch (err) {
+      this.showError(container, err, () => this.renderSavedNotes());
     }
   },
 
   // ─── Render Search Results ─────────────
-  renderSearchResults(query) {
+  async renderSearchResults(query) {
     const container = document.getElementById('search-results-content');
     if (!container) return;
 
-    const results = Search.search(query);
     const header = document.getElementById('search-results-count');
-
-    if (header) {
-      header.textContent = query
-        ? `${results.length} result${results.length !== 1 ? 's' : ''} for "${query}"`
-        : '';
-    }
-
     if (!query) {
       container.innerHTML = '';
+      if (header) header.textContent = '';
       return;
     }
 
-    if (results.length === 0) {
-      container.innerHTML = '';
-      container.appendChild(
-        UI.createEmptyState(
-          'assets/icons/search-folder.png',
-          'FILE NOT FOUND',
-          NotesData.MESSAGES.empty.search,
-          null, null
-        )
-      );
-    } else {
-      UI.renderNoteGrid(results, container);
-    }
+    await this.loadPaged(
+      container,
+      { q: query, sort: 'downloads' },
+      () => UI.createEmptyState(
+        'assets/icons/search-folder.png',
+        'FILE NOT FOUND',
+        NotesData.MESSAGES.empty.search,
+        null, null
+      ),
+      total => {
+        if (header) header.textContent = `${total} result${total !== 1 ? 's' : ''} for "${query}"`;
+      }
+    );
   },
 
   // ─── Browse All Notes (with filters) ───
-  renderAllNotes() {
+  async renderAllNotes() {
     const container = document.getElementById('browse-notes-content');
     if (!container) return;
 
-    const allNotes = Storage.getAllNotes();
-    const filtered = Filters.apply(allNotes);
     const countEl = document.getElementById('browse-notes-count');
-    if (countEl) {
-      countEl.textContent = `${filtered.length} note${filtered.length !== 1 ? 's' : ''}`;
-    }
-
-    UI.renderNoteGrid(filtered, container);
+    await this.loadPaged(
+      container,
+      Filters.params(),
+      () => UI.createEmptyState(
+        'assets/icons/search-folder.png',
+        'FILE NOT FOUND',
+        Filters.getActiveFilterCount() ? 'No notes match these filters.' : NotesData.MESSAGES.empty.uploads,
+        Filters.getActiveFilterCount() ? '🔄 RESET FILTERS' : '📤 UPLOAD NOTE',
+        () => (Filters.getActiveFilterCount() ? App.resetFilters() : App.navigate('upload'))
+      ),
+      total => {
+        if (countEl) countEl.textContent = `${total} note${total !== 1 ? 's' : ''}`;
+      }
+    );
   },
 
   // ─── Render Profile (launches CD Player popup) ─────
