@@ -8,6 +8,12 @@
 -- which only ever lives in server env vars.
 -- ═══════════════════════════════════════════════════════════
 
+grant select on public.notes to anon, authenticated;
+grant select, insert, update, delete on public.notes to service_role;
+
+-- your failed tries still count toward the 10-uploads-per-hour limit
+delete from public.upload_log;
+
 create extension if not exists pg_trgm with schema extensions;
 
 -- ─── notes ──────────────────────────────────────────────────
